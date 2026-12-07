@@ -9,6 +9,16 @@
       "id": "ielts",
       "title": "雅思词汇",
       "subtitle": "阅读写作分册。听完、跟读、再看词。"
+    },
+    {
+      "id": "english90",
+      "title": "English 90 Days",
+      "subtitle": "A2→B1，每天一段情景对话。听完、跟读、再看词。"
+    },
+    {
+      "id": "core3k",
+      "title": "核心 3000 词族",
+      "subtitle": "BNC/COCA 1k–3k，每课 30 词。听完、跟读、再看词。"
     }
   ]
 }

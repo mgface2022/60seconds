@@ -47,8 +47,9 @@ android/app/src/main/assets/audio/
 android/app/src/main/assets/books/
 android/app/src/main/assets/articles.json
 
-# scripts/gen-ielts.py 的 TTS 缓存
+# scripts/gen-ielts.py 的 TTS 缓存及本地临时生成目录
 .tts-cache/
+.tmp-*/
 
 # 调试签名是公开的通用密钥，允许入库；正式签名密钥绝不入库
 !android/app/debug.keystore
