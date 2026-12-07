@@ -1,4 +1,4 @@
-import { ReactNode, useMemo, useState } from 'react';
+import { ReactNode, useEffect, useMemo, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -127,6 +127,11 @@ export function ArticleScreen({
 }: Props) {
   const [selectedTab, setTab] = useState<(typeof TABS)[number]>('听读');
   const [selectedRightTab, setRightTab] = useState<(typeof RIGHT_TABS)[number]>('译文');
+  // 词汇/词块翻译每篇默认隐藏，先自己回忆，再点击按钮反复对照显示/隐藏
+  const [showMeaning, setShowMeaning] = useState(false);
+  useEffect(() => {
+    setShowMeaning(false);
+  }, [article.id]);
   // 没有内容的 tab 不显示；切换课文后原选中的 tab 不存在时回落到第一个
   const hasContent: Record<(typeof TABS)[number], boolean> = {
     听读: true,
@@ -239,6 +244,7 @@ export function ArticleScreen({
         audio={item.audio}
         title={item.en}
         subtitle={`${item.pos ?? ''}${item.lemma ? ` · ${item.lemma}` : ''}  ${item.zh}`.trim()}
+        showSubtitle={showMeaning}
         currentId={playback.currentId}
         playing={playback.playing}
         progress={playback.progress}
@@ -258,6 +264,7 @@ export function ArticleScreen({
         audio={item.audio}
         title={item.en}
         subtitle={item.zh}
+        showSubtitle={showMeaning}
         currentId={playback.currentId}
         playing={playback.playing}
         progress={playback.progress}
@@ -266,6 +273,18 @@ export function ArticleScreen({
       />
     );
   });
+
+  const meaningToggleBtn = (
+    <Pressable
+      hitSlop={8}
+      onPress={() => setShowMeaning((v) => !v)}
+      style={[styles.loopPill, styles.meaningBtn, showMeaning && styles.loopPillOn]}
+    >
+      <Text style={[styles.loopText, showMeaning && styles.loopTextOn]}>
+        {showMeaning ? '隐藏翻译' : '显示翻译'}
+      </Text>
+    </Pressable>
+  );
 
   // 编号/标题/播放器：窄屏横跨全屏，宽屏归入左栏，
   // 让右栏从顶栏下方直接开始排布，左右真正各占一半
@@ -359,6 +378,7 @@ export function ArticleScreen({
                   </Pressable>
                 );
               })}
+              {rightTab === '词汇' || rightTab === '词块' ? meaningToggleBtn : null}
             </View>
             <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
               {rightTab === '译文' ? translationNode : null}
@@ -383,6 +403,7 @@ export function ArticleScreen({
                 </Pressable>
               );
             })}
+            {tab === '词汇' || tab === '词块' ? meaningToggleBtn : null}
           </View>
           <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
             {tab === '听读' ? bodyNode : null}
@@ -402,6 +423,7 @@ function EntryRow({
   audio,
   title,
   subtitle,
+  showSubtitle,
   currentId,
   playing,
   progress,
@@ -413,6 +435,7 @@ function EntryRow({
   audio: string;
   title: string;
   subtitle: string;
+  showSubtitle: boolean;
   currentId: string | null;
   playing: boolean;
   progress: number;
@@ -433,7 +456,7 @@ function EntryRow({
       />
       <View style={{ flex: 1 }}>
         <Text style={styles.entryEn}>{title}</Text>
-        <Text style={styles.entryZh}>{subtitle}</Text>
+        {showSubtitle ? <Text style={styles.entryZh}>{subtitle}</Text> : null}
       </View>
       <Pressable hitSlop={10} onPress={onToggleFavorite} style={styles.starBtn}>
         <Text style={[styles.star, favorite && styles.starOn]}>{favorite ? '★' : '☆'}</Text>
@@ -511,11 +534,13 @@ const styles = StyleSheet.create({
   },
   tabs: {
     flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: space.lg,
     gap: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.line,
   },
+  meaningBtn: { marginLeft: 'auto' },
   tab: {
     minHeight: 44,
     paddingHorizontal: 10,
