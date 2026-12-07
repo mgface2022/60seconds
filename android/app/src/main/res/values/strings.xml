@@ -1,0 +1,7 @@
+<resources>
+  <string name="app_name">书架</string>
+  <string name="widget_large_label">书架 · 听课文（上一篇/播放/下一篇）</string>
+  <string name="widget_large_desc">不打开 App 直接播放当前课文，可切换上一篇 / 下一篇</string>
+  <string name="widget_small_label">书架 · 一键播放</string>
+  <string name="widget_small_desc">一键播放 / 暂停当前课文</string>
+</resources>

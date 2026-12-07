@@ -1,0 +1,26 @@
+import index from '../assets/books/index.json';
+import sixty from '../assets/books/sixty/articles.json';
+import ielts from '../assets/books/ielts/articles.json';
+import type { Article, Book } from './types';
+
+// Metro 只支持静态 import：新增一本书时在这里挂上它的 articles.json，并在 index.json 里登记
+const ARTICLES: Record<string, unknown> = { sixty, ielts };
+
+type BookMeta = Omit<Book, 'articles'>;
+
+const books: Book[] = (index as { books: BookMeta[] }).books.map((meta) => ({
+  ...meta,
+  articles: (ARTICLES[meta.id] as { articles: Article[] }).articles,
+}));
+
+export function loadBooks(): Book[] {
+  return books;
+}
+
+export function findBook(id: string): Book | undefined {
+  return books.find((item) => item.id === id);
+}
+
+export function findArticle(book: Book, id: string): Article | undefined {
+  return book.articles.find((item) => item.id === id);
+}
