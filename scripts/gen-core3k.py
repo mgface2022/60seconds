@@ -53,6 +53,10 @@ def load() -> list[dict]:
     for path in sorted((WORK / "out").glob("batch_*.json")):
         for row in json.loads(path.read_text(encoding="utf-8")):
             written[row["n"]] = row
+    form_examples: dict[tuple[int, str], dict] = {}
+    for path in sorted((WORK / "forms_out").glob("batch_*.json")):
+        for row in json.loads(path.read_text(encoding="utf-8")):
+            form_examples[(row["n"], row["en"])] = row
     problems = []
     for it in items:
         row = written.get(it["n"])
@@ -67,6 +71,13 @@ def load() -> list[dict]:
         for key in ("pos", "zh", "example", "example_zh"):
             if not str(row.get(key, "")).strip():
                 problems.append(f"{it['n']} {it['head']}: 缺 {key}")
+        for f in row.get("forms", []):
+            fe = form_examples.get((it["n"], f["en"]))
+            if not fe or not str(fe.get("example", "")).strip() or not str(fe.get("example_zh", "")).strip():
+                problems.append(f"{it['n']} {it['head']} -> {f['en']}: 缺派生词例句")
+            else:
+                f["example"] = fe["example"]
+                f["example_zh"] = fe["example_zh"]
         it.update(row)
     if problems:
         raise SystemExit("数据有问题:\n" + "\n".join(problems[:50]))
@@ -97,7 +108,9 @@ async def build(plan: list[tuple[str, list[dict]]]) -> list[dict]:
         for x in group:
             jobs.add((G.tts_text_en(x["head"]), VOICE_EN))
             jobs.add((G.tts_text_en(x["example"]), VOICE_EN))
-            jobs |= {(G.tts_text_en(f["en"]), VOICE_EN) for f in x["forms"]}
+            for f in x["forms"]:
+                jobs.add((G.tts_text_en(f["en"]), VOICE_EN))
+                jobs.add((G.tts_text_en(f["example"]), VOICE_EN))
     jobs_sorted = sorted(jobs)
     print(f"TTS: {len(jobs_sorted)} 条")
 
@@ -157,18 +170,28 @@ async def build(plan: list[tuple[str, list[dict]]]) -> list[dict]:
             vocab.append({"en": x["head"], "pos": x["pos"], "lemma": None, "zh": x["zh"], "audio": f"{rel}/{name}"})
             for f in x["forms"]:
                 clip = audio[(G.tts_text_en(f["en"]), VOICE_EN)]
+                ex_clip = audio[(G.tts_text_en(f["example"]), VOICE_EN)]
                 name = f"chunk-{len(chunks) + 1:02d}-{G.slugify(f['en'])}.mp3"
                 (folder / name).write_bytes(clip)
                 zh_label = f"{f['zh']}（← {x['head']}）"
                 chunks.append({"en": f["en"], "zh": zh_label, "audio": f"{rel}/{name}"})
                 if chunk_sentences:
-                    chunk_body += gaps[GAP_CHUNK]
-                    chunk_offset += G.ms_of(gaps[GAP_CHUNK])
+                    chunk_body += gaps[GAP_ENTRY]
+                    chunk_offset += G.ms_of(gaps[GAP_ENTRY])
                 c_start = chunk_offset
-                chunk_body += clip
-                chunk_offset += G.ms_of(clip)
-                chunk_sentences.append({"text": f["en"], "zh": zh_label, "start": int(c_start), "end": int(chunk_offset)})
-                chunk_lines.append(f["en"])
+                for p in (clip, gaps[GAP_WORD_EXAMPLE], ex_clip):
+                    chunk_body += p
+                    chunk_offset += G.ms_of(p)
+                c_line = f"{f['en']} — {f['example']}"
+                chunk_sentences.append(
+                    {
+                        "text": c_line,
+                        "zh": f"{zh_label}　{f['example_zh']}",
+                        "start": int(c_start),
+                        "end": int(chunk_offset),
+                    }
+                )
+                chunk_lines.append(c_line)
         (folder / f"{aid}.mp3").write_bytes(bytes(body))
 
         level = group[0]["level"]
