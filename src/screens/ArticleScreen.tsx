@@ -1,4 +1,4 @@
-import { ReactNode, useMemo, useState } from 'react';
+import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -130,6 +130,9 @@ export function ArticleScreen({
   const [selectedRightTab, setRightTab] = useState<(typeof RIGHT_TABS)[number]>('译文');
   const [listenMode, setListenMode] = useState<'vocab' | 'chunks'>('vocab');
   const [scratching, setScratching] = useState(false);
+  const narrowScrollRef = useRef<ScrollView>(null);
+  const leftScrollRef = useRef<ScrollView>(null);
+  const rightScrollRef = useRef<ScrollView>(null);
   // 没有内容的 tab 不显示；切换课文后原选中的 tab 不存在时回落到第一个
   const hasContent: Record<(typeof TABS)[number], boolean> = {
     听读: true,
@@ -165,6 +168,19 @@ export function ArticleScreen({
     : (article.sentences ?? []);
   const bodyId = useChunksListen ? `body-chunks:${article.id}` : `body:${article.id}`;
   const isBody = playback.currentId === bodyId;
+
+  // 切换 tab、听读内容或课文时，列表自动回到顶部，避免沿用上一个 tab 的滚动位置
+  useEffect(() => {
+    narrowScrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [tab, listenMode, article.id]);
+
+  useEffect(() => {
+    rightScrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [rightTab, article.id]);
+
+  useEffect(() => {
+    leftScrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [useChunksListen, article.id]);
 
   // 正文里要标记的词条：右栏显示词汇/词块时带序号标出每个出现位置；
   // 从复习页跳转带来的 highlight 词永远标出（无序号）
@@ -377,7 +393,11 @@ export function ArticleScreen({
         >
           <View style={[styles.mainPane, { width: leftWidth }]}>
             {headerNode}
-            <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+            <ScrollView
+              ref={leftScrollRef}
+              contentContainerStyle={styles.scroll}
+              keyboardShouldPersistTaps="handled"
+            >
               {bodyNode}
             </ScrollView>
           </View>
@@ -398,6 +418,7 @@ export function ArticleScreen({
               })}
             </View>
             <ScrollView
+              ref={rightScrollRef}
               scrollEnabled={!scratching}
               contentContainerStyle={styles.scroll}
               keyboardShouldPersistTaps="handled"
@@ -430,6 +451,7 @@ export function ArticleScreen({
             })}
           </View>
           <ScrollView
+            ref={narrowScrollRef}
             scrollEnabled={!scratching}
             contentContainerStyle={styles.scroll}
             keyboardShouldPersistTaps="handled"

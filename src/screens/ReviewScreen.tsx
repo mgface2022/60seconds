@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useMemo, useRef, useState } from 'react';
+import { Alert, FlatList, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Directory } from 'expo-file-system';
 import { TickPlayButton } from '../components/TickPlayButton';
 import { numberLabel } from '../articles';
 import { player } from '../player';
@@ -14,12 +15,16 @@ type FavItem = {
   kind: 'vocab' | 'chunk';
   article: Article;
   en: string;
+  pos: string | null;
   lemma: string | null;
+  zh: string;
   subtitle: string;
   audio: string;
 };
 
 type Props = {
+  bookId: string;
+  bookTitle: string;
   articles: Article[];
   favorites: Set<string>;
   onBack: () => void;
@@ -35,7 +40,17 @@ function pickHighlight(item: FavItem): string {
   return item.en;
 }
 
+function timestampForFile(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return (
+    `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}` +
+    `-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`
+  );
+}
+
 export function ReviewScreen({
+  bookId,
+  bookTitle,
   articles,
   favorites,
   onBack,
@@ -43,6 +58,8 @@ export function ReviewScreen({
   onOpenArticle,
 }: Props) {
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>('全部');
+  const [exporting, setExporting] = useState(false);
+  const listRef = useRef<FlatList<FavItem>>(null);
   const playback = usePlayer();
 
   const items = useMemo(() => {
@@ -56,7 +73,9 @@ export function ReviewScreen({
           kind: 'vocab',
           article,
           en: v.en,
+          pos: v.pos,
           lemma: v.lemma,
+          zh: v.zh,
           subtitle: `${v.pos ?? ''}  ${v.zh}`.trim(),
           audio: v.audio,
         });
@@ -69,7 +88,9 @@ export function ReviewScreen({
           kind: 'chunk',
           article,
           en: c.en,
+          pos: null,
           lemma: null,
+          zh: c.zh,
           subtitle: c.zh,
           audio: c.audio,
         });
@@ -85,11 +106,80 @@ export function ReviewScreen({
   const vocabCount = items.filter((item) => item.kind === 'vocab').length;
   const chunkCount = items.length - vocabCount;
 
+  const handleExport = async () => {
+    if (items.length === 0 || exporting) return;
+    setExporting(true);
+    try {
+      const now = new Date();
+      const fileName = `favorites-${bookId}-${timestampForFile(now)}.json`;
+      const payload = {
+        bookId,
+        bookTitle,
+        exportedAt: now.toISOString(),
+        count: items.length,
+        vocabCount,
+        chunkCount,
+        items: items.map((item) => ({
+          kind: item.kind,
+          en: item.en,
+          pos: item.pos,
+          lemma: item.lemma,
+          zh: item.zh,
+          articleId: item.article.id,
+          articleNumber: item.article.number,
+          articleTitle: item.article.title,
+        })),
+      };
+      const jsonText = JSON.stringify(payload, null, 2);
+
+      if (Platform.OS === 'web') {
+        const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = fileName;
+        link.click();
+        URL.revokeObjectURL(url);
+        return;
+      }
+
+      const dir = await Directory.pickDirectoryAsync();
+      const file = dir.createFile(fileName, 'application/json');
+      file.write(jsonText);
+      Alert.alert('导出成功', `已保存 ${items.length} 条收藏到文件：\n${fileName}`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      // 用户主动取消文件夹选择时不弹错误
+      if (!/cancel|abort|dismiss/i.test(msg)) {
+        Alert.alert('导出失败', msg);
+      }
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <View style={styles.root}>
       <View style={styles.topBar}>
         <Pressable onPress={onBack} hitSlop={12} style={styles.backBtn}>
           <Text style={styles.back}>返回</Text>
+        </Pressable>
+        <Pressable
+          onPress={() => {
+            void handleExport();
+          }}
+          disabled={items.length === 0 || exporting}
+          hitSlop={8}
+          style={styles.exportBtn}
+        >
+          <Text
+            style={[
+              styles.exportText,
+              (items.length === 0 || exporting) && styles.exportTextDisabled,
+            ]}
+          >
+            {exporting ? '导出中…' : '导出 JSON'}
+          </Text>
         </Pressable>
       </View>
 
@@ -104,7 +194,10 @@ export function ReviewScreen({
           return (
             <Pressable
               key={item}
-              onPress={() => setFilter(item)}
+              onPress={() => {
+                setFilter(item);
+                listRef.current?.scrollToOffset({ offset: 0, animated: false });
+              }}
               style={[styles.filter, active && styles.filterOn]}
             >
               <Text style={[styles.filterText, active && styles.filterTextOn]}>{item}</Text>
@@ -114,6 +207,7 @@ export function ReviewScreen({
       </View>
 
       <FlatList
+        ref={listRef}
         data={filtered}
         keyExtractor={(item) => item.key}
         contentContainerStyle={styles.list}
@@ -159,11 +253,15 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.blotter },
   topBar: {
     flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: space.lg,
   },
   backBtn: { minHeight: 44, justifyContent: 'center' },
   back: { color: colors.ink, fontSize: 16, fontWeight: '700' },
+  exportBtn: { minHeight: 44, justifyContent: 'center' },
+  exportText: { color: colors.second, fontSize: 15, fontWeight: '700' },
+  exportTextDisabled: { color: colors.line },
   title: {
     paddingHorizontal: space.lg,
     marginTop: 2,

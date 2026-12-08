@@ -122,6 +122,8 @@ export default function App() {
     if (route.name === 'review') {
       return (
         <ReviewScreen
+          bookId={current.id}
+          bookTitle={current.title}
           articles={current.articles}
           favorites={bookFavorites}
           onBack={() => setRoute({ name: 'home', bookId: current.id })}
