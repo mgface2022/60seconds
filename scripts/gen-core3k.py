@@ -40,11 +40,10 @@ OUT = Path.home() / "Downloads" / "核心3000词族"
 AUDIO_DIR = OUT / "audio"
 
 VOICE_EN = "en-US-AvaNeural"
-VOICE_ZH = G.VOICE_ZH
 LESSON_SIZE = 30
-GAP_EN_ZH = 400
-GAP_ZH_EXAMPLE = 500
-GAP_ENTRY = 1200
+GAP_WORD_EXAMPLE = 400
+GAP_CHUNK = 900
+GAP_ENTRY = 1000
 LEVEL_NAME = {"1k": "第一千词", "2k": "第二千词", "3k": "第三千词"}
 
 
@@ -91,14 +90,13 @@ def line_of(x: dict) -> str:
 
 async def build(plan: list[tuple[str, list[dict]]]) -> list[dict]:
     sem = asyncio.Semaphore(32)
-    gaps = {ms: G.silence(ms) for ms in (GAP_EN_ZH, GAP_ZH_EXAMPLE, GAP_ENTRY)}
+    gaps = {ms: G.silence(ms) for ms in (GAP_WORD_EXAMPLE, GAP_CHUNK, GAP_ENTRY)}
 
     jobs: set[tuple[str, str]] = set()
     for _, group in plan:
         for x in group:
             jobs.add((G.tts_text_en(x["head"]), VOICE_EN))
             jobs.add((G.tts_text_en(x["example"]), VOICE_EN))
-            jobs.add((G.tts_text_zh(x["zh"]), VOICE_ZH))
             jobs |= {(G.tts_text_en(f["en"]), VOICE_EN) for f in x["forms"]}
     jobs_sorted = sorted(jobs)
     print(f"TTS: {len(jobs_sorted)} 条")
@@ -127,20 +125,29 @@ async def build(plan: list[tuple[str, list[dict]]]) -> list[dict]:
         body = bytearray()
         offset = 0.0
         sentences, vocab, chunks = [], [], []
+        chunk_body = bytearray()
+        chunk_offset = 0.0
+        chunk_sentences = []
+        chunk_lines = []
         for i, x in enumerate(group):
             head = audio[(G.tts_text_en(x["head"]), VOICE_EN)]
             parts = [
                 head,
-                gaps[GAP_EN_ZH],
-                audio[(G.tts_text_zh(x["zh"]), VOICE_ZH)],
-                gaps[GAP_ZH_EXAMPLE],
+                gaps[GAP_WORD_EXAMPLE],
                 audio[(G.tts_text_en(x["example"]), VOICE_EN)],
             ]
             start = offset
             for p in parts:
                 body += p
                 offset += G.ms_of(p)
-            sentences.append({"text": line_of(x), "start": int(start), "end": int(offset)})
+            sentences.append(
+                {
+                    "text": line_of(x),
+                    "zh": f"{x['pos']} {x['zh']}　{x['example_zh']}",
+                    "start": int(start),
+                    "end": int(offset),
+                }
+            )
             if i < len(group) - 1:
                 body += gaps[GAP_ENTRY]
                 offset += G.ms_of(gaps[GAP_ENTRY])
@@ -149,26 +156,40 @@ async def build(plan: list[tuple[str, list[dict]]]) -> list[dict]:
             (folder / name).write_bytes(head)
             vocab.append({"en": x["head"], "pos": x["pos"], "lemma": None, "zh": x["zh"], "audio": f"{rel}/{name}"})
             for f in x["forms"]:
+                clip = audio[(G.tts_text_en(f["en"]), VOICE_EN)]
                 name = f"chunk-{len(chunks) + 1:02d}-{G.slugify(f['en'])}.mp3"
-                (folder / name).write_bytes(audio[(G.tts_text_en(f["en"]), VOICE_EN)])
-                chunks.append({"en": f["en"], "zh": f"{f['zh']}（← {x['head']}）", "audio": f"{rel}/{name}"})
+                (folder / name).write_bytes(clip)
+                zh_label = f"{f['zh']}（← {x['head']}）"
+                chunks.append({"en": f["en"], "zh": zh_label, "audio": f"{rel}/{name}"})
+                if chunk_sentences:
+                    chunk_body += gaps[GAP_CHUNK]
+                    chunk_offset += G.ms_of(gaps[GAP_CHUNK])
+                c_start = chunk_offset
+                chunk_body += clip
+                chunk_offset += G.ms_of(clip)
+                chunk_sentences.append({"text": f["en"], "zh": zh_label, "start": int(c_start), "end": int(chunk_offset)})
+                chunk_lines.append(f["en"])
         (folder / f"{aid}.mp3").write_bytes(bytes(body))
 
         level = group[0]["level"]
-        articles.append(
-            {
-                "id": aid,
-                "number": number,
-                "title": f"{LEVEL_NAME[level]} · {title.split(' · ')[1]}",
-                "body": "\n".join(line_of(x) for x in group),
-                "translation": "\n".join(f"{x['head']}　{x['pos']} {x['zh']}　{x['example_zh']}" for x in group),
-                "bodyAudio": f"{rel}/{aid}.mp3",
-                "sentences": sentences,
-                "vocab": vocab,
-                "chunks": chunks,
-            }
-        )
-        print(f"ok {aid} {title}: {len(group)} 词 {offset / 1000:.0f}s, 派生 {len(chunks)}")
+        article = {
+            "id": aid,
+            "number": number,
+            "title": f"{LEVEL_NAME[level]} · {title.split(' · ')[1]}",
+            "body": "\n".join(line_of(x) for x in group),
+            "translation": "",
+            "bodyAudio": f"{rel}/{aid}.mp3",
+            "sentences": sentences,
+            "vocab": vocab,
+            "chunks": chunks,
+        }
+        if chunk_sentences:
+            (folder / f"{aid}-chunks.mp3").write_bytes(bytes(chunk_body))
+            article["chunksBody"] = "\n".join(chunk_lines)
+            article["chunksAudio"] = f"{rel}/{aid}-chunks.mp3"
+            article["chunksSentences"] = chunk_sentences
+        articles.append(article)
+        print(f"ok {aid} {title}: {len(group)} 词 {offset / 1000:.0f}s, 派生 {len(chunks)} ({chunk_offset / 1000:.0f}s)")
     return articles
 
 

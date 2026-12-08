@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useMemo, useState } from 'react';
+import { ReactNode, useMemo, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -7,6 +7,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { ScratchReveal } from '../components/ScratchReveal';
 import { TickPlayButton } from '../components/TickPlayButton';
 import { numberLabel } from '../articles';
 import { formatMillis, player } from '../player';
@@ -127,11 +128,8 @@ export function ArticleScreen({
 }: Props) {
   const [selectedTab, setTab] = useState<(typeof TABS)[number]>('听读');
   const [selectedRightTab, setRightTab] = useState<(typeof RIGHT_TABS)[number]>('译文');
-  // 词汇/词块翻译每篇默认隐藏，先自己回忆，再点击按钮反复对照显示/隐藏
-  const [showMeaning, setShowMeaning] = useState(false);
-  useEffect(() => {
-    setShowMeaning(false);
-  }, [article.id]);
+  const [listenMode, setListenMode] = useState<'vocab' | 'chunks'>('vocab');
+  const [scratching, setScratching] = useState(false);
   // 没有内容的 tab 不显示；切换课文后原选中的 tab 不存在时回落到第一个
   const hasContent: Record<(typeof TABS)[number], boolean> = {
     听读: true,
@@ -144,8 +142,6 @@ export function ArticleScreen({
   const tab = tabs.includes(selectedTab) ? selectedTab : tabs[0];
   const rightTab = rightTabs.includes(selectedRightTab) ? selectedRightTab : rightTabs[0];
   const playback = usePlayer();
-  const bodyId = `body:${article.id}`;
-  const isBody = playback.currentId === bodyId;
   // 分屏判断不能依赖 useWindowDimensions：折叠屏"小屏打开后再展开"时，
   // 系统上报的窗口宽度和实际渲染宽度可能不同步，导致分屏中线偏移。
   // 改用 onLayout 实测根视图宽度，它永远等于实际画出来的宽度，
@@ -159,26 +155,37 @@ export function ArticleScreen({
   const leftWidth = Math.floor(layoutWidth / 2);
   const rightWidth = layoutWidth - leftWidth;
 
+  const hasChunksListen = Boolean(article.chunksAudio && article.chunksBody);
+  const useChunksListen =
+    hasChunksListen && (wide ? rightTab === '词块' : listenMode === 'chunks');
+  const activeBody = useChunksListen ? article.chunksBody! : article.body;
+  const activeBodyAudio = useChunksListen ? article.chunksAudio! : article.bodyAudio;
+  const activeSentences = useChunksListen
+    ? (article.chunksSentences ?? [])
+    : (article.sentences ?? []);
+  const bodyId = useChunksListen ? `body-chunks:${article.id}` : `body:${article.id}`;
+  const isBody = playback.currentId === bodyId;
+
   // 正文里要标记的词条：右栏显示词汇/词块时带序号标出每个出现位置；
   // 从复习页跳转带来的 highlight 词永远标出（无序号）
   const bodyMarks = useMemo<MarkTerm[]>(() => {
     const list: MarkTerm[] = [];
     if (wide && rightTab === '词汇') {
       article.vocab.forEach((item, index) => {
-        const term = resolveTerm(item.en, item.lemma, article.body);
+        const term = resolveTerm(item.en, item.lemma, activeBody);
         if (term) list.push({ term, num: index + 1 });
       });
     } else if (wide && rightTab === '词块') {
       article.chunks.forEach((item, index) => {
-        const term = resolveTerm(item.en, null, article.body);
+        const term = resolveTerm(item.en, null, activeBody);
         if (term) list.push({ term, num: index + 1 });
       });
     }
     if (highlight) list.push({ term: highlight });
     return list;
-  }, [wide, rightTab, article, highlight]);
+  }, [wide, rightTab, article, activeBody, highlight]);
 
-  const sentences = article.sentences ?? [];
+  const sentences = activeSentences;
   const activeIndex = isBody
     ? sentences.findIndex((sentence, index) => {
         const next = sentences[index + 1];
@@ -189,20 +196,21 @@ export function ArticleScreen({
       })
     : -1;
   const playSentence = (index: number) => {
-    void player.playFrom(bodyId, article.bodyAudio, sentences[index].start, article.title);
+    void player.playFrom(bodyId, activeBodyAudio, sentences[index].start, article.title);
   };
 
   // 词表类课文（正文每行一个词条）逐行加分隔线，普通短文连成段落
-  const listBody = article.body.includes('\n');
+  const listBody = activeBody.includes('\n') || sentences.some((s) => Boolean(s.zh));
   let bodyNode: ReactNode;
   if (sentences.length === 0) {
-    bodyNode = <Text style={styles.body}>{markTerms(article.body, bodyMarks, 'b')}</Text>;
+    bodyNode = <Text style={styles.body}>{markTerms(activeBody, bodyMarks, 'b')}</Text>;
   } else if (listBody) {
     bodyNode = sentences.map((sentence, index) => (
       <Pressable key={index} onPress={() => playSentence(index)} style={styles.line}>
         <Text style={[styles.body, index === activeIndex && styles.sentenceOn]}>
           {markTerms(sentence.text, bodyMarks, `s${index}`)}
         </Text>
+        {sentence.zh ? <Text style={styles.entryZh}>{sentence.zh}</Text> : null}
       </Pressable>
     ));
   } else {
@@ -244,12 +252,12 @@ export function ArticleScreen({
         audio={item.audio}
         title={item.en}
         subtitle={`${item.pos ?? ''}${item.lemma ? ` · ${item.lemma}` : ''}  ${item.zh}`.trim()}
-        showSubtitle={showMeaning}
         currentId={playback.currentId}
         playing={playback.playing}
         progress={playback.progress}
         favorite={favorites.has(id)}
         onToggleFavorite={() => onToggleFavorite(id)}
+        onScratchingChange={setScratching}
       />
     );
   });
@@ -264,27 +272,15 @@ export function ArticleScreen({
         audio={item.audio}
         title={item.en}
         subtitle={item.zh}
-        showSubtitle={showMeaning}
         currentId={playback.currentId}
         playing={playback.playing}
         progress={playback.progress}
         favorite={favorites.has(id)}
         onToggleFavorite={() => onToggleFavorite(id)}
+        onScratchingChange={setScratching}
       />
     );
   });
-
-  const meaningToggleBtn = (
-    <Pressable
-      hitSlop={8}
-      onPress={() => setShowMeaning((v) => !v)}
-      style={[styles.loopPill, styles.meaningBtn, showMeaning && styles.loopPillOn]}
-    >
-      <Text style={[styles.loopText, showMeaning && styles.loopTextOn]}>
-        {showMeaning ? '隐藏翻译' : '显示翻译'}
-      </Text>
-    </Pressable>
-  );
 
   // 编号/标题/播放器：窄屏横跨全屏，宽屏归入左栏，
   // 让右栏从顶栏下方直接开始排布，左右真正各占一半
@@ -298,15 +294,17 @@ export function ArticleScreen({
           playing={isBody && playback.playing}
           progress={isBody ? playback.progress : 0}
           onPress={() => {
-            void player.toggle(bodyId, article.bodyAudio, article.title);
+            void player.toggle(bodyId, activeBodyAudio, article.title);
           }}
         />
         <View style={{ flex: 1 }}>
-          <Text style={styles.playerTitle}>听全文</Text>
+          <Text style={styles.playerTitle}>
+            {hasChunksListen ? (useChunksListen ? '听词块' : '听词汇') : '听全文'}
+          </Text>
           <Text style={styles.playerMeta}>
             {isBody && playback.duration > 0
               ? `${playback.loopTarget > 1 ? `第 ${playback.loopIndex} / ${playback.loopTarget} 遍 · ` : ''}${formatMillis(playback.position)} / ${formatMillis(playback.duration)}`
-              : `${article.sentences?.length ?? 0} 条 · 美式女声`}
+              : `${sentences.length} 条 · 美式女声`}
           </Text>
           <View style={styles.loopRow}>
             <Text style={styles.loopLabel}>循环</Text>
@@ -329,6 +327,26 @@ export function ArticleScreen({
               );
             })}
           </View>
+          {hasChunksListen && !wide ? (
+            <View style={styles.loopRow}>
+              <Text style={styles.loopLabel}>内容</Text>
+              {(['vocab', 'chunks'] as const).map((mode) => {
+                const active = listenMode === mode;
+                return (
+                  <Pressable
+                    key={mode}
+                    hitSlop={6}
+                    onPress={() => setListenMode(mode)}
+                    style={[styles.loopPill, active && styles.loopPillOn]}
+                  >
+                    <Text style={[styles.loopText, active && styles.loopTextOn]}>
+                      {mode === 'vocab' ? '词汇' : '词块'}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
         </View>
       </View>
     </>
@@ -378,9 +396,12 @@ export function ArticleScreen({
                   </Pressable>
                 );
               })}
-              {rightTab === '词汇' || rightTab === '词块' ? meaningToggleBtn : null}
             </View>
-            <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+            <ScrollView
+              scrollEnabled={!scratching}
+              contentContainerStyle={styles.scroll}
+              keyboardShouldPersistTaps="handled"
+            >
               {rightTab === '译文' ? translationNode : null}
               {rightTab === '词汇' ? vocabRows : null}
               {rightTab === '词块' ? chunkRows : null}
@@ -396,16 +417,23 @@ export function ArticleScreen({
               return (
                 <Pressable
                   key={item}
-                  onPress={() => setTab(item)}
+                  onPress={() => {
+                    setTab(item);
+                    if (item === '词汇') setListenMode('vocab');
+                    else if (item === '词块') setListenMode('chunks');
+                  }}
                   style={[styles.tab, active && styles.tabOn]}
                 >
                   <Text style={[styles.tabText, active && styles.tabTextOn]}>{item}</Text>
                 </Pressable>
               );
             })}
-            {tab === '词汇' || tab === '词块' ? meaningToggleBtn : null}
           </View>
-          <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+          <ScrollView
+            scrollEnabled={!scratching}
+            contentContainerStyle={styles.scroll}
+            keyboardShouldPersistTaps="handled"
+          >
             {tab === '听读' ? bodyNode : null}
             {tab === '词汇' ? vocabRows : null}
             {tab === '词块' ? chunkRows : null}
@@ -423,24 +451,24 @@ function EntryRow({
   audio,
   title,
   subtitle,
-  showSubtitle,
   currentId,
   playing,
   progress,
   favorite,
   onToggleFavorite,
+  onScratchingChange,
 }: {
   num: number;
   id: string;
   audio: string;
   title: string;
   subtitle: string;
-  showSubtitle: boolean;
   currentId: string | null;
   playing: boolean;
   progress: number;
   favorite: boolean;
   onToggleFavorite: () => void;
+  onScratchingChange: (scratching: boolean) => void;
 }) {
   const active = currentId === id;
   return (
@@ -456,7 +484,7 @@ function EntryRow({
       />
       <View style={{ flex: 1 }}>
         <Text style={styles.entryEn}>{title}</Text>
-        {showSubtitle ? <Text style={styles.entryZh}>{subtitle}</Text> : null}
+        <ScratchReveal key={id} text={subtitle} onScratchingChange={onScratchingChange} />
       </View>
       <Pressable hitSlop={10} onPress={onToggleFavorite} style={styles.starBtn}>
         <Text style={[styles.star, favorite && styles.starOn]}>{favorite ? '★' : '☆'}</Text>
@@ -534,13 +562,11 @@ const styles = StyleSheet.create({
   },
   tabs: {
     flexDirection: 'row',
-    alignItems: 'center',
     paddingHorizontal: space.lg,
     gap: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.line,
   },
-  meaningBtn: { marginLeft: 'auto' },
   tab: {
     minHeight: 44,
     paddingHorizontal: 10,
