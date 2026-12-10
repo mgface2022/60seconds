@@ -2,7 +2,7 @@
   "expo": {
     "name": "书架",
     "slug": "sixty seconds",
-    "version": "1.2.7",
+    "version": "1.2.8",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
