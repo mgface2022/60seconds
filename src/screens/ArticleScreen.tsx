@@ -129,6 +129,7 @@ export function ArticleScreen({
   const [selectedTab, setTab] = useState<(typeof TABS)[number]>('听读');
   const [selectedRightTab, setRightTab] = useState<(typeof RIGHT_TABS)[number]>('译文');
   const [listenMode, setListenMode] = useState<'vocab' | 'chunks'>('vocab');
+  const [hideZh, setHideZh] = useState(false);
   const [scratching, setScratching] = useState(false);
   const narrowScrollRef = useRef<ScrollView>(null);
   const leftScrollRef = useRef<ScrollView>(null);
@@ -216,7 +217,8 @@ export function ArticleScreen({
   };
 
   // 词表类课文（正文每行一个词条）逐行加分隔线，普通短文连成段落
-  const listBody = activeBody.includes('\n') || sentences.some((s) => Boolean(s.zh));
+  const hasInlineZh = sentences.some((s) => Boolean(s.zh));
+  const listBody = activeBody.includes('\n') || hasInlineZh;
   let bodyNode: ReactNode;
   if (sentences.length === 0) {
     bodyNode = <Text style={styles.body}>{markTerms(activeBody, bodyMarks, 'b')}</Text>;
@@ -226,7 +228,7 @@ export function ArticleScreen({
         <Text style={[styles.body, index === activeIndex && styles.sentenceOn]}>
           {markTerms(sentence.text, bodyMarks, `s${index}`)}
         </Text>
-        {sentence.zh ? <Text style={styles.entryZh}>{sentence.zh}</Text> : null}
+        {!hideZh && sentence.zh ? <Text style={styles.entryZh}>{sentence.zh}</Text> : null}
       </Pressable>
     ));
   } else {
@@ -377,11 +379,24 @@ export function ArticleScreen({
         <Pressable onPress={onBack} hitSlop={12} style={styles.backBtn}>
           <Text style={styles.back}>返回</Text>
         </Pressable>
-        <Pressable onPress={onToggleLearned} hitSlop={8} style={styles.learnBtn}>
-          <Text style={[styles.learn, learned && styles.learnOn]}>
-            {learned ? '已学' : '标为已学'}
-          </Text>
-        </Pressable>
+        <View style={styles.topActions}>
+          {hasInlineZh && (wide || tab === '听读') ? (
+            <Pressable
+              onPress={() => setHideZh((v) => !v)}
+              hitSlop={8}
+              style={[styles.loopPill, hideZh && styles.loopPillOn]}
+            >
+              <Text style={[styles.loopText, hideZh && styles.loopTextOn]}>
+                {hideZh ? '显示译文' : '隐藏译文'}
+              </Text>
+            </Pressable>
+          ) : null}
+          <Pressable onPress={onToggleLearned} hitSlop={8} style={styles.learnBtn}>
+            <Text style={[styles.learn, learned && styles.learnOn]}>
+              {learned ? '已学' : '标为已学'}
+            </Text>
+          </Pressable>
+        </View>
       </View>
 
       {wide ? (
@@ -525,6 +540,7 @@ const styles = StyleSheet.create({
   },
   backBtn: { minHeight: 44, justifyContent: 'center' },
   back: { color: colors.ink, fontSize: 16, fontWeight: '700' },
+  topActions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   learnBtn: { minHeight: 44, justifyContent: 'center' },
   learn: { color: colors.mist, fontSize: 15, fontWeight: '700' },
   learnOn: { color: colors.second },
