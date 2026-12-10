@@ -29,6 +29,7 @@ spec.loader.exec_module(G)
 
 BOOK_ID = "core3k_review"
 CORE_JSON = ROOT / "assets" / "books" / "core3k" / "articles.json"
+CORE_JSON_FALLBACK = Path.home() / "Downloads" / "核心3000词族" / "articles.json"
 OUT = ROOT / "assets" / "books" / BOOK_ID
 AUDIO_DIR = OUT / "audio"
 
@@ -36,7 +37,7 @@ VOICE_EN = "en-US-AvaNeural"
 LESSON_SIZE = 30
 GAP_WORD_EXAMPLE = 400
 GAP_ENTRY = 1000
-PAD_EDGE = 2000
+PAD_EDGE = 500
 LEVELS = ("第一千词", "第二千词", "第三千词")
 
 
@@ -48,7 +49,8 @@ def load_entries(fav_path: Path) -> list[dict]:
         for item in fav["items"]
         if item["kind"] == "vocab"
     }
-    core = json.loads(CORE_JSON.read_text(encoding="utf-8"))["articles"]
+    core_path = CORE_JSON if CORE_JSON.exists() else CORE_JSON_FALLBACK
+    core = json.loads(core_path.read_text(encoding="utf-8"))["articles"]
 
     seen: set[str] = set()
     entries: list[dict] = []
